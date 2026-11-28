@@ -30,6 +30,8 @@ Data: stored 1-minute candles of the instrument. A zone is scored from the minut
 - **Costs:** 4 bps round trip of the entry price. Results are shown gross and net.
 - **Entry minute:** checked for the stop but not for the target, because the order inside the minute is unknown.
 - **Points and R:** points are exit minus entry in the trade's direction; R is points divided by the distance from entry to stop.
+- **Details fixed while the log is still empty (2026-11-28):** the first scored minute is the first one that opens after `logged_at_ist`; a minute that *opens* beyond the stop or beyond the 80% level exits at its open; the session ends at the close of the 15:14 minute (15:15); a zone whose stop is on the wrong side of the entry, or whose target is behind it, is `INVALID` and not scored.
+- **Script:** `docs/research-scripts/zone_log_score.py` (`selftest`, `score <log.csv>`, `summary <log.csv>`). `score` fills the result columns after each session closes and writes the shifted-copy results next to the log; `summary` prints "NOT YET JUDGED" until 30 tapped zones from 20 sessions exist.
 
 ## 4. The control (frozen)
 
