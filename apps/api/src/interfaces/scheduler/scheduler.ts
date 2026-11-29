@@ -39,6 +39,7 @@ import { OptionPremiumTickStreamer } from "../../infrastructure/market-data/opti
 import { assessFyersAuthHealth } from "../../modules/market-data/domain/fyers-auth-health.js";
 import { IngestRssNewsService } from "../../modules/news-sentiment/application/ingest-rss-news.js";
 import { runExclusively, toDueMinute } from "../../modules/scheduling/domain/scheduled-job.js";
+import { delayedRunLateBySeconds, delayedRunWindow, type DelayedRunWindow } from "../../modules/scheduling/domain/delayed-run.js";
 import { createSchedulerLogSink } from "./scheduler-log-sink.js";
 import {
   FYERS_REST_JOB_TYPES,
@@ -404,8 +405,22 @@ async function main(): Promise<void> {
    * `task` may resolve with a short note, which is kept against the run when it completes (the run is not failed by it): the
    * option-chain job uses it to say which underlyings it could not collect.
    */
-  async function schedule(jobType: string, task: () => Promise<string | void>): Promise<void> {
-    const scheduledFor = toDueMinute(new Date());
+  async function schedule(jobType: string, task: () => Promise<string | void>, delayed?: DelayedRunWindow): Promise<void> {
+    /*
+     * A deliberately delayed run (see `delayed-run.ts`) belongs to the tick that created its timer: it claims that tick's minute, and a timer
+     * that fires after the tick's window -- the host slept, or the event loop stalled for minutes -- is skipped rather than run late.
+     */
+    const lateBySeconds = delayed === undefined ? null : delayedRunLateBySeconds(delayed, new Date());
+    if (delayed !== undefined && lateBySeconds !== null) {
+      log("Scheduled job skipped", {
+        jobType,
+        scheduledFor: delayed.dueMinute.toISOString(),
+        skippedReason: "DELAYED_RUN_WINDOW_EXPIRED",
+        lateBySeconds,
+      });
+      return;
+    }
+    const scheduledFor = delayed?.dueMinute ?? toDueMinute(new Date());
     const runKey = `${jobType}@${scheduledFor.toISOString()}`;
     /*
      * While Fyers is refusing -- the 5,000-a-day quota ran out at 11:04 IST on 2026-10-16 -- a polling job cannot
@@ -1077,8 +1092,9 @@ async function main(): Promise<void> {
     if (fyersTokenService) {
       void schedule("PAPER_TRADING_BOT", () => runCommand("npm", ["run", "trading:paper:bot", ...(delayedBots.length > 0 ? ["--", `--skip-bots=${delayedBots.join(",")}`] : [])]));
       if (delayedBots.length > 0) {
+        const delayedWindow = delayedRunWindow(toDueMinute(new Date()));
         setTimeout(() => {
-          void schedule("PAPER_TRADING_BOT_DELAYED", () => runCommand("npm", ["run", "trading:paper:bot", "--", `--only-bots=${delayedBots.join(",")}`]));
+          void schedule("PAPER_TRADING_BOT_DELAYED", () => runCommand("npm", ["run", "trading:paper:bot", "--", `--only-bots=${delayedBots.join(",")}`]), delayedWindow);
         }, delayedBotMs);
       }
     }
