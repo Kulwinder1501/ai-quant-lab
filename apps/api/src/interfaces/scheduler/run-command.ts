@@ -100,6 +100,8 @@ export interface RunCommandOptions {
   /** Injectable so tests do not have to assert on the scheduler's real streams. */
   onStdout?: (chunk: string) => void;
   onStderr?: (chunk: string) => void;
+  /** Added to the child's environment (on top of this process's), e.g. the caller label the request ledger groups by. */
+  env?: Readonly<Record<string, string>>;
 }
 
 export interface RunCommandOutput {
@@ -119,6 +121,7 @@ export function runCommandWithOutput(
       stdio: ["ignore", "pipe", "pipe"],
       shell: true,
       cwd: options.cwd,
+      ...(options.env === undefined ? {} : { env: { ...process.env, ...options.env } }),
     });
 
     let stdoutTail = "";

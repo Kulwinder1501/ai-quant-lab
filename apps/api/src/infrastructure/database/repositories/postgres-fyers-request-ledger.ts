@@ -24,6 +24,21 @@ export class PostgresFyersRequestLedger {
     }
   }
 
+  /** The same counts grouped by who sent them. Written beside the ledger; nothing reads it to decide anything. */
+  async recordCallerBatch(dateKey: string, caller: string, counts: Record<string, number>): Promise<void> {
+    for (const [endpoint, count] of Object.entries(counts)) {
+      if (count <= 0) continue;
+      await this.pool.query(
+        `INSERT INTO fyers_request_ledger_by_caller (date_key, caller, endpoint, request_count, updated_at)
+         VALUES ($1, $2, $3, $4, CURRENT_TIMESTAMP)
+         ON CONFLICT (date_key, caller, endpoint)
+         DO UPDATE SET request_count = fyers_request_ledger_by_caller.request_count + EXCLUDED.request_count,
+                       updated_at = CURRENT_TIMESTAMP;`,
+        [dateKey, caller, endpoint, count],
+      );
+    }
+  }
+
   async getDailyTotal(dateKey: string): Promise<number> {
     const result = await this.pool.query<{ total: string }>(
       `SELECT COALESCE(SUM(request_count), 0)::text as total
@@ -51,7 +66,9 @@ export class PostgresFyersRequestLedger {
    * on periodic flush or shutdown.
    */
   attachToGlobalCounter(): void {
-    setFyersRequestPersister((counts, dateKey) => {
+    setFyersRequestPersister((counts, dateKey, caller) => {
+      // A failure to record who sent the requests must not lose the ledger's own totals, so the two writes are separate.
+      void this.recordCallerBatch(dateKey, caller, counts).catch(() => undefined);
       void this.recordBatch(dateKey, counts).catch((error) => {
         console.error(JSON.stringify({
           level: "error",

@@ -7,6 +7,7 @@ import { FyersTokenService } from "../../infrastructure/market-data/fyers-token-
 import { PostgresCandleRepository } from "../../infrastructure/database/repositories/postgres-candle-repository.js";
 import { PostgresInstrumentRepository } from "../../infrastructure/database/repositories/postgres-instrument-repository.js";
 import { PostgresMarketDataIngestionRepository } from "../../infrastructure/database/repositories/postgres-market-data-ingestion-repository.js";
+import { setFyersRequestCaller } from "../../modules/market-data/domain/fyers-request-counter.js";
 import { PostgresFyersRequestLedger } from "../../infrastructure/database/repositories/postgres-fyers-request-ledger.js";
 import { CollectLiveMarketData, type LiveMarketSubscription } from "../../modules/market-data/application/collect-live-market-data.js";
 import type { Instrument } from "../../modules/market-data/domain/instrument.js";
@@ -77,6 +78,7 @@ async function main(): Promise<void> {
   const environment = loadEnvironment();
   const database = createDatabasePool(environment.DATABASE_URL);
   const fyersLedger = new PostgresFyersRequestLedger(database);
+  setFyersRequestCaller(`live-collector:${getOption(argumentsList, "instruments") ?? "all"}`);
   fyersLedger.attachToGlobalCounter();
   const ingestionRepository = new PostgresMarketDataIngestionRepository(database);
   let ingestionId: string | undefined;

@@ -16,7 +16,26 @@ export interface FyersRequestCountWindow {
   counts: Record<string, number>;
 }
 
-export type FyersRequestPersister = (counts: Record<string, number>, dateKey: string) => Promise<void> | void;
+/** `caller` names the job or process that sent the requests; see `fyersRequestCaller`. */
+export type FyersRequestPersister = (counts: Record<string, number>, dateKey: string, caller: string) => Promise<void> | void;
+
+let processCaller: string | null = null;
+
+/** Names this process for the by-caller ledger, e.g. `live-collector:NIFTYBEES+BANKBEES` or `api`. */
+export function setFyersRequestCaller(label: string | null): void {
+  processCaller = label;
+}
+
+/**
+ * Who is sending this process's requests, for the question the endpoint name cannot answer: on 2026-12-02 the day's
+ * 5,377 requests were split by endpoint, yet `history` mixed every scheduled job and `quotes:collector` mixed both live
+ * collectors, so which one to cut was a guess. A scheduled job's child process is labelled by the scheduler through the
+ * FYERS_REQUEST_CALLER environment variable (the job type); long-running processes name themselves. An unlabelled
+ * process is recorded under its script name, so the by-caller rows still add up to the ledger.
+ */
+export function fyersRequestCaller(script: string): string {
+  return processCaller ?? ((process.env.FYERS_REQUEST_CALLER ?? "").trim() || `script:${script}`);
+}
 
 export class FyersRequestCounter {
   private counts = new Map<string, number>();
@@ -84,10 +103,11 @@ export function reportFyersRequestCounts(
   const dayKey = counter.getCurrentDayKey();
   const window = counter.drain();
   if (window.total === 0) return;
-  write(JSON.stringify({ level: "info", message: "Fyers REST request counts", script, ...window }));
+  const caller = fyersRequestCaller(script);
+  write(JSON.stringify({ level: "info", message: "Fyers REST request counts", script, caller, ...window }));
   if (activePersister) {
     try {
-      void activePersister(window.counts, dayKey);
+      void activePersister(window.counts, dayKey, caller);
     } catch {
       // Ignored: logging/metrics persistence must not throw
     }
@@ -103,10 +123,11 @@ export async function flushFyersRequestCounts(
   const dayKey = counter.getCurrentDayKey();
   const window = counter.drain();
   if (window.total === 0) return;
-  write(JSON.stringify({ level: "info", message: "Fyers REST request counts", script, ...window }));
+  const caller = fyersRequestCaller(script);
+  write(JSON.stringify({ level: "info", message: "Fyers REST request counts", script, caller, ...window }));
   if (activePersister) {
     try {
-      await activePersister(window.counts, dayKey);
+      await activePersister(window.counts, dayKey, caller);
     } catch {
       // Ignored: logging/metrics persistence must not throw
     }

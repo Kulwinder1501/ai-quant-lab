@@ -1,6 +1,7 @@
 import "dotenv/config";
 import { loadEnvironment } from "./config/environment.js";
 import { createDatabasePool } from "./infrastructure/database/database.js";
+import { setFyersRequestCaller } from "./modules/market-data/domain/fyers-request-counter.js";
 import { PostgresFyersRequestLedger } from "./infrastructure/database/repositories/postgres-fyers-request-ledger.js";
 import { mayRestartForDeadFeed, mayRestartForTokenRotation } from "./infrastructure/market-data/fyers-token-rotation.js";
 import { fyersRequestCounter, flushFyersRequestCounts } from "./modules/market-data/domain/fyers-request-counter.js";
@@ -9,6 +10,7 @@ import { createApp } from "./interfaces/http/app.js";
 const environment = loadEnvironment();
 const database = createDatabasePool(environment.DATABASE_URL);
 const fyersLedger = new PostgresFyersRequestLedger(database);
+setFyersRequestCaller("api");
 fyersLedger.attachToGlobalCounter();
 
 let restartingForFyersSocket = false;

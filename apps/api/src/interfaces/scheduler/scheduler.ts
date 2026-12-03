@@ -4,6 +4,7 @@ import cron from "node-cron";
 import { runCommandWithOutput as runChildCommand, type RunCommandOutput } from "./run-command.js";
 import { partialFailureNote } from "../../modules/market-data/domain/partial-run-note.js";
 import { hostname } from "node:os";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { fileURLToPath } from "node:url";
 import { loadEnvironment } from "../../config/environment.js";
 import { createDatabasePool, type DatabasePool } from "../../infrastructure/database/database.js";
@@ -54,7 +55,7 @@ import {
 } from "../../modules/market-data/domain/fyers-rate-limit.js";
 import { istMinuteOfHour, shouldFetchIndexHistory } from "../../modules/market-data/domain/index-history-cadence.js";
 import { PostgresFyersRequestLedger } from "../../infrastructure/database/repositories/postgres-fyers-request-ledger.js";
-import { setFyersRequestPersister, fyersRequestCounter } from "../../modules/market-data/domain/fyers-request-counter.js";
+import { setFyersRequestPersister, setFyersRequestCaller, fyersRequestCounter } from "../../modules/market-data/domain/fyers-request-counter.js";
 import { isNseHoliday } from "../../modules/market-data/domain/nse-session-calendar.js";
 import { EquityMissedRunGuard } from "../../modules/equity-research/application/equity-missed-run-guard.js";
 import { LONG_SERIES_WARMUP_BARS } from "../../modules/technical-analysis/application/calculate-technical-indicators.js";
@@ -129,6 +130,12 @@ export function createStdoutLineBuffer(
  * Child output is captured as well as forwarded, so a FAILED row in `scheduled_job_runs`
  * carries the reason rather than only an exit code. See `run-command.ts`.
  */
+/**
+ * The job type whose run is executing, so a child process it spawns can be labelled for the by-caller request ledger.
+ * Carried through async context because the spawning calls sit deep inside each job's closure, far from `schedule()`.
+ */
+const runningJobType = new AsyncLocalStorage<string>();
+
 function runCommandWithOutput(command: string, args: string[]): Promise<RunCommandOutput> {
   const lineBuffer = createStdoutLineBuffer((line) => {
     if (line.includes("Fyers REST request counts")) {
@@ -137,6 +144,9 @@ function runCommandWithOutput(command: string, args: string[]): Promise<RunComma
         if (parsed && typeof parsed === "object" && parsed.counts && fyersLedgerInstance) {
           const todayKey = istDateKey(new Date());
           void fyersLedgerInstance.recordBatch(todayKey, parsed.counts);
+          if (typeof parsed.caller === "string" && parsed.caller.length > 0) {
+            void fyersLedgerInstance.recordCallerBatch(todayKey, parsed.caller, parsed.counts).catch(() => undefined);
+          }
         }
       } catch {
         // Non-JSON or malformed log line, safe to ignore
@@ -144,9 +154,11 @@ function runCommandWithOutput(command: string, args: string[]): Promise<RunComma
     }
   });
 
+  const jobType = runningJobType.getStore();
   return runChildCommand(command, args, {
     cwd: REPO_ROOT,
     onStdout: lineBuffer.onChunk,
+    ...(jobType === undefined ? {} : { env: { FYERS_REQUEST_CALLER: jobType } }),
   }).finally(() => {
     lineBuffer.flush();
   });
@@ -253,6 +265,7 @@ async function main(): Promise<void> {
   const ingestNews = new IngestRssNewsService(new PostgresNewsRepository(database));
   const fyersLedger = new PostgresFyersRequestLedger(database);
   fyersLedgerInstance = fyersLedger;
+  setFyersRequestCaller("scheduler");
   fyersLedger.attachToGlobalCounter();
 
   const fyersAppId = process.env.FYERS_APP_ID;
@@ -518,7 +531,7 @@ async function main(): Promise<void> {
         async () => {
           inFlightRuns.set(runKey, { jobType, scheduledFor });
           try {
-            return await task();
+            return await runningJobType.run(jobType, task);
           } finally {
             inFlightRuns.delete(runKey);
           }

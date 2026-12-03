@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { FyersRequestCounter, reportFyersRequestCounts } from "./fyers-request-counter.js";
+import { afterEach, beforeEach } from "vitest";
+import {
+  FyersRequestCounter,
+  fyersRequestCaller,
+  reportFyersRequestCounts,
+  setFyersRequestCaller,
+  setFyersRequestPersister,
+} from "./fyers-request-counter.js";
 
 describe("FyersRequestCounter", () => {
   it("counts by endpoint, largest first, and starts a fresh window on drain", () => {
@@ -60,6 +67,7 @@ describe("reportFyersRequestCounts", () => {
       level: "info",
       message: "Fyers REST request counts",
       script: "collect-option-premium-ticks.js",
+      caller: "script:collect-option-premium-ticks.js",
       windowSeconds: 60,
       total: 2,
       counts: { "quotes:premium": 2 },
@@ -70,5 +78,42 @@ describe("reportFyersRequestCounts", () => {
     const lines: string[] = [];
     reportFyersRequestCounts(new FyersRequestCounter(), (line) => lines.push(line), "x.js");
     expect(lines).toEqual([]);
+  });
+});
+
+describe("who sent the requests", () => {
+  const original = process.env.FYERS_REQUEST_CALLER;
+  beforeEach(() => {
+    setFyersRequestCaller(null);
+    delete process.env.FYERS_REQUEST_CALLER;
+  });
+  afterEach(() => {
+    setFyersRequestCaller(null);
+    setFyersRequestPersister(null);
+    if (original === undefined) delete process.env.FYERS_REQUEST_CALLER;
+    else process.env.FYERS_REQUEST_CALLER = original;
+  });
+
+  it("is the scheduler's job label for a child process, the process's own name for a long-running one, else the script", () => {
+    expect(fyersRequestCaller("collect-historical-data.js")).toBe("script:collect-historical-data.js");
+    process.env.FYERS_REQUEST_CALLER = "INDICES_INTRADAY";
+    expect(fyersRequestCaller("collect-historical-data.js")).toBe("INDICES_INTRADAY");
+    setFyersRequestCaller("live-collector:NIFTYBEES,BANKBEES");
+    expect(fyersRequestCaller("collect-live-market-data.js")).toBe("live-collector:NIFTYBEES,BANKBEES");
+  });
+
+  it("hands the caller to the persister with the same counts the log line carries", () => {
+    process.env.FYERS_REQUEST_CALLER = "AI_AGENT_TICK";
+    const counter = new FyersRequestCounter(() => 60_000, 0);
+    counter.record("quotes:api");
+    counter.record("quotes:api");
+    const persisted: Array<{ counts: Record<string, number>; caller: string }> = [];
+    setFyersRequestPersister((counts, _dateKey, caller) => { persisted.push({ counts, caller }); });
+    const lines: string[] = [];
+
+    reportFyersRequestCounts(counter, (line) => lines.push(line), "run-agent-tick.js");
+
+    expect(persisted).toEqual([{ counts: { "quotes:api": 2 }, caller: "AI_AGENT_TICK" }]);
+    expect(JSON.parse(lines[0]!).caller).toBe("AI_AGENT_TICK");
   });
 });
