@@ -1518,7 +1518,8 @@ async function main(): Promise<void> {
    * need the live collector for that reason), so this may deliver nothing: then entries are stamped
    * NO_TODAY_FUTURES and nothing else changes. Log-only research input; never on a path that trades.
    */
-  cronSchedule("4-59/5 9-15 * * 1-5", () => {
+  // Every ten minutes since 2026-12-08 (was five): the job spent 511 requests on 12-02 and is log-only research input.
+  cronSchedule("4-59/10 9-15 * * 1-5", () => {
     if (!fyersTokenService) return;
     void schedule("INDEX_FUTURES_INTRADAY", () => runCommand("npm", ["run", "data:collect:index-futures", "--", "--auto", "--intraday"]));
   });

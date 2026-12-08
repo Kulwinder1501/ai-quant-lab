@@ -131,21 +131,20 @@ describe("EOD reserve", () => {
   });
 
   it("lets the optional polling run while the day is on course", () => {
-    // 11:00 with 1,800 spent: 1,800 + 270 min * 8 + 250 = 4,210.
-    const decision = fyersEodReserveDecision({ dailyTotal: 1_800, now: ist(11, 0) });
-    expect(decision.projectedWithReserve).toBe(4_210);
+    // 11:00 with 1,500 spent: 1,500 + 270 min * 10.5 + 450 = 4,785.
+    const decision = fyersEodReserveDecision({ dailyTotal: 1_500, now: ist(11, 0) });
+    expect(decision.projectedWithReserve).toBe(4_785);
     expect(decision.pause).toBe(false);
   });
 
   it("pauses it when the essential polling alone would leave less than the EOD's share", () => {
-    // 2026-11-19 shape: about 3,400 spent by 12:30 (180 min left): 3,400 + 1,440 + 250 = 5,090.
-    expect(fyersEodReserveDecision({ dailyTotal: 3_400, now: ist(12, 30) }).pause).toBe(true);
-    // The same hour with 3,300: 4,990 is under the cap, so it keeps running.
-    expect(fyersEodReserveDecision({ dailyTotal: 3_300, now: ist(12, 30) }).pause).toBe(false);
+    // 12:30 leaves 180 min: 180 x 10.5 = 1,890, plus the 450 reserve, so 2,660 or more spent pauses it.
+    expect(fyersEodReserveDecision({ dailyTotal: 2_700, now: ist(12, 30) }).pause).toBe(true);
+    expect(fyersEodReserveDecision({ dailyTotal: 2_600, now: ist(12, 30) }).pause).toBe(false);
   });
 
   it("after the close only the EOD's share is held back", () => {
-    expect(fyersEodReserveDecision({ dailyTotal: 4_749, now: ist(15, 45) }).pause).toBe(false);
+    expect(fyersEodReserveDecision({ dailyTotal: 4_549, now: ist(15, 45) }).pause).toBe(false);
     expect(fyersEodReserveDecision({ dailyTotal: 5_000 - FYERS_EOD_RESERVE_REQUESTS, now: ist(15, 45) }).pause).toBe(true);
   });
 

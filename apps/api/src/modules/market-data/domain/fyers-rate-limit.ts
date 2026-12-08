@@ -180,13 +180,15 @@ export const LOW_PRIORITY_FYERS_JOBS: ReadonlySet<string> = new Set([
  */
 
 /** Held back for the 16:05 EOD pipeline and the jobs near it (measured about 150 requests; 250 leaves room). */
-export const FYERS_EOD_RESERVE_REQUESTS = 250;
+export const FYERS_EOD_RESERVE_REQUESTS = 450;
 
 /**
  * What the polling that never pauses spends per minute of session: index history about 3.9, futures bars about 1,
- * collector and UI quotes about 2.3 (2026-11-19). Rounded up so the projection errs towards pausing early.
+ * collector and UI quotes about 2.3 (2026-11-19). Measured 9.7 a minute on 2026-12-02 after the option jobs paused, so 8
+ * under-projected and the cap was passed on 12-02, 12-03 and 12-04 (5,611 / 5,560 / 5,840); 10.5 errs towards pausing early.
+ * The EOD reserve rose from 250 to 450 on 2026-12-08 for the same reason (26 daily series, ETF, VIX and futures).
  */
-export const FYERS_ESSENTIAL_REQUESTS_PER_MINUTE = 8;
+export const FYERS_ESSENTIAL_REQUESTS_PER_MINUTE = 10.5;
 
 /**
  * Optional polling, paused by the projection. Option premium polling and the chain go together on purpose: the premium
